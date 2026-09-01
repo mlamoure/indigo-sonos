@@ -8273,6 +8273,19 @@ class SonosPlugin(object):
                         self.logger.error(f"❌ Failed to decode zone_group_state XML bytes: {decode_err}")
                         return
 
+                # Keep SoCo's shared ZoneGroupState current. The threaded soco.events
+                # module (unlike events_asyncio) never feeds event payloads into
+                # ZoneGroupState, and poll() won't refetch while ZGT subscriptions are
+                # active — without this, soco_device.group is frozen at whatever
+                # topology existed at plugin startup, so a player that was offline
+                # then and rejoined later stays groupless forever. process_payload
+                # dedupes identical payloads internally, so this is cheap.
+                try:
+                    event_obj.service.soco.zone_group_state.process_payload(
+                        payload=zone_state_xml, source="event", source_ip=zone_ip)
+                except Exception as zgs_err:
+                    self.logger.debug(f"ZGS process_payload failed: {zgs_err}")
+
                 try:
                     self.logger.debug(f"🧪 zgt event was detected entering the phase 2 try event logic now...")
                     parsed_groups = self.parse_zone_group_state(zone_state_xml)
@@ -10910,9 +10923,17 @@ class SonosPlugin(object):
 
     def refresh_group_membership(self, indigo_device, soco_device):
         try:
+            zone_ip = (indigo_device.address or "").strip()
+            if not self._ip_probe_ok(zone_ip):
+                self.safe_debug(f"⏭️ refresh_group_membership: {indigo_device.name} unreachable — skipping")
+                return
             group = soco_device.group
-            coordinator = group.coordinator
-            devices_in_group = group.members
+            coordinator = group.coordinator if group is not None else None
+            if coordinator is None:
+                # Player not (yet) in SoCo's zone group state — e.g. it just
+                # rejoined after being offline. Treat it as its own coordinator.
+                self.safe_debug(f"⚠️ No group info for {indigo_device.name} — treating as standalone")
+                coordinator = soco_device
 
             coordinator_ip = coordinator.ip_address.strip()
             is_coordinator = (coordinator_ip == indigo_device.address.strip())

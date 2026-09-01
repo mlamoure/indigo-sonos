@@ -2,7 +2,14 @@
 
 Control your entire Sonos system from [Indigo](https://www.indigodomo.com) — playback, volume, grouping, favourites, streaming services, announcements, soundbar tuning, and native Sonos alarms — as first-class Indigo devices, actions, and triggers.
 
-**Current version: 2025.2.5** · Requires Indigo 2025.2+ (API 3.4) · Bundled SoCo 0.30.9 · Python 3
+**Current version: 2025.2.6** · Requires Indigo 2025.2+ (API 3.4) · Bundled SoCo 0.30.9 · Python 3
+
+---
+
+## What's new in 2025.2.6
+
+- **Group state stays live.** ZoneGroupTopology event payloads are now fed into SoCo's shared `ZoneGroupState` (mirroring what SoCo's `events_asyncio` module does natively). Previously SoCo's internal view of the group topology was frozen at whatever existed at plugin startup — SoCo won't re-poll while event subscriptions are active, and the threaded events module never updates it from events — so any code consulting `soco_device.group` could act on stale groups.
+- **A player that rejoins after being offline no longer spams the Event Log.** If a ZonePlayer was offline when the plugin started and came back later, every event from it logged `❌ Exception in refresh_group_membership … 'NoneType' object has no attribute 'coordinator'` (once a minute with a sleep timer running) until the plugin restarted. `refresh_group_membership` now treats a player with no group info as its own coordinator — the same fallback `getCoordinatorDevice` already used — and skips unreachable players instead of logging connect-timeout stack traces.
 
 ---
 
@@ -145,6 +152,8 @@ Grouped players mirror the coordinator's enriched metadata states, so a control 
 - **Menu → dump options** — group topology, subscribed devices, and SiriusXM channel dumps are available as diagnostic aids under the plugin menu.
 
 ## Version history
+
+**2025.2.6** — Group-topology fix: ZGT event payloads now update SoCo's shared `ZoneGroupState` (the threaded events module never did, and SoCo suppresses polling while subscriptions are active, freezing `soco_device.group` at startup state for the life of the plugin). A player rejoining after being offline at plugin start no longer errors on every event (`refresh_group_membership` NoneType spam); unreachable players are probe-skipped instead of logging connect-timeout stack traces.
 
 **2025.2.5** — Per-player controls fixed for grouped zones: Volume Up/Down, Volume, Mute, Bass, Treble, and all soundbar EQ actions now target the specific ZonePlayer named in the action instead of being redirected to the group coordinator (Group Volume/Group Mute remain the group-wide controls). Announcement group-restore now skips bonded satellites (surrounds/Sub bonded to a soundbar), eliminating harmless "could not re-join" warnings on home-theater setups.
 
